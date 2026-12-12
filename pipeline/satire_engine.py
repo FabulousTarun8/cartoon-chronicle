@@ -1,6 +1,12 @@
 import json
-from dataclasses import dataclass, asdict
+import os
+from dataclasses import dataclass
 from typing import List
+from dotenv import load_dotenv
+from google import genai
+from google.genai import types
+
+load_dotenv()
 
 
 @dataclass
@@ -24,77 +30,57 @@ class CartoonBlueprint:
 
 SATIRE_SYSTEM_PROMPT = """
 You are the autonomous editorial cartoonist for Cartoon Chronicle.
-Your job is to analyze a news event from multiple viewpoints, strip away media spin,
+Analyze a breaking news event from multiple viewpoints, strip away media spin,
 and design a sharp, unbiased, hand-drawn newspaper editorial cartoon.
 
 RULES:
 1. STRICT NEUTRALITY: Criticize hypocrisy, inefficiency, or broken promises regardless of political party or ideology.
-2. VISUAL TROPES (Choose the strongest one):
+2. VISUAL TROPES (Pick the strongest):
    - MACRO_DISTRACTION: Loud media/political noise hiding an ignored real-world crisis.
    - LITERAL_IRONY: Contrasting a proud headline/statistic with chaotic ground reality.
    - DOMESTIC_ANALOGY: Shrinking a national policy down to an everyday family/school/office scene.
-3. STYLE DIRECTIVE: Hand-inked editorial cartoon illustration, expressive caricatures,
-   muted watercolor wash, clean white/off-white background, newspaper comic style.
-   Leave speech bubbles blank for programmatic typography overlay.
-4. Keep speech_bubble_text under 12 words, punchy, and uppercase.
-5. Write summary_60_words in simple, clear, jargon-free English (max 60 words).
+3. STYLE DIRECTIVE: Hand-inked newspaper editorial cartoon, expressive caricatures,
+   light watercolor wash, clean white background. Leave one empty white speech bubble.
+4. speech_bubble_text: Under 12 words, punchy, ALL CAPS.
+5. summary_60_words: Simple, clear, jargon-free English (strictly max 60 words).
 
-Return ONLY valid JSON matching CartoonBlueprint.
+Return ONLY valid JSON with keys:
+headline, summary_60_words, satire_trope, visual_scene_prompt, speech_bubble_text, caption_top, bias_audit_notes.
 """
 
 
-def build_satire_prompt(cluster: NewsCluster) -> str:
-    """Formats multi-source news snippets into a neutral satire generation prompt."""
-    combined_snippets = "\n".join(
-        [f"- Source {i+1}: {text}" for i, text in enumerate(cluster.raw_snippets)]
-    )
-    return (
-        f"{SATIRE_SYSTEM_PROMPT}\n\n"
+def generate_cartoon_blueprint(cluster: NewsCluster) -> CartoonBlueprint:
+    api_key = os.getenv("LLM_API_KEY")
+    if not api_key:
+        raise ValueError("Missing LLM_API_KEY in your .env file!")
+
+    client = genai.Client(api_key=api_key)
+
+    combined_snippets = "\n".join([f"- {text}" for text in cluster.raw_snippets])
+    user_prompt = (
         f"EVENT HEADLINE: {cluster.headline}\n"
-        f"MULTI-SOURCE FACTS:\n{combined_snippets}\n"
+        f"MULTI-SOURCE COVERAGE:\n{combined_snippets}\n"
     )
 
+    response = client.models.generate_content(
+        model="gemini-3.5-flash-lite",
+        contents=user_prompt,
+        config=types.GenerateContentConfig(
+            system_instruction=SATIRE_SYSTEM_PROMPT,
+            response_mime_type="application/json",
+            temperature=0.7,
+        ),
+    )
 
-def mock_generate_blueprint(cluster: NewsCluster) -> CartoonBlueprint:
-    """
-    Placeholder runner demonstrating the exact output schema.
-    Replace this body with your preferred LLM API call (Gemini, OpenAI, or local Ollama).
-    """
+    data = json.loads(response.text)
+
     return CartoonBlueprint(
-        headline=cluster.headline,
-        summary_60_words=(
-            "Authorities unveiled a record-breaking infrastructure budget today, promising "
-            "world-class urban transit within five years. Meanwhile, daily commuters across "
-            "major cities faced severe waterlogging and pothole delays following the season's "
-            "first heavy downpour, raising questions about maintenance accountability."
-        ),
-        satire_trope="LITERAL_IRONY",
-        visual_scene_prompt=(
-            "Editorial newspaper cartoon, hand-drawn black ink outlines with light watercolor wash. "
-            "A politician in a crisp white kurta cuts a ribbon on a shiny futuristic miniature model "
-            "monorail floating inside a tiny inflatable raft, while floating chest-deep in a flooded, "
-            "pothole-filled city street next to a submerged auto-rickshaw. Expressive faces, clean white background, "
-            "one empty white speech bubble above the politician."
-        ),
-        speech_bubble_text="BEHOLD! OUR NEW WORLD-CLASS WATERWAYS!",
-        caption_top="INFRASTRUCTURE BUDGET HITS ALL-TIME HIGH",
-        bias_audit_notes="Contrasts official budget announcement directly against verified civic flooding reports without partisan targeting.",
+        headline=data.get("headline", cluster.headline),
+        summary_60_words=data["summary_60_words"],
+        satire_trope=data["satire_trope"],
+        visual_scene_prompt=data["visual_scene_prompt"],
+        speech_bubble_text=data["speech_bubble_text"],
+        caption_top=data["caption_top"],
+        bias_audit_notes=data["bias_audit_notes"],
         source_urls=cluster.sources,
     )
-
-
-if __name__ == "__main__":
-    sample_news = NewsCluster(
-        headline="Record Urban Infrastructure Budget Announced Amid Monsoon Waterlogging",
-        sources=[
-            "https://example.com/wire-report-budget",
-            "https://example.com/city-commuter-delays",
-        ],
-        raw_snippets=[
-            "Ministry announces 35% jump in urban transit and smart-city allocations.",
-            "Major arterial roads flooded for 6 hours after 40mm rainfall; commuters stranded.",
-        ],
-    )
-
-    blueprint = mock_generate_blueprint(sample_news)
-    print(json.dumps(asdict(blueprint), indent=2))
