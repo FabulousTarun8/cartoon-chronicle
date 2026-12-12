@@ -1,6 +1,10 @@
 # 🗞️ Cartoon Chronicle
 
+## 🎨 Live Output Example
+![Sample Cartoon](assets/sample_cartoon.png)
+
 > **Zero human editors. Zero political bias. 100% autonomous editorial cartoons + 60-word news.**
+
 
 **Cartoon Chronicle** is an open-source, self-running news platform that scrapes breaking stories in real time, cross-checks facts across opposing media outlets, distills the core hypocrisy or irony, and generates newspaper-style satirical cartoons paired with crisp, jargon-free summaries.
 

@@ -6,18 +6,35 @@ RSS_FEEDS = {
     "The Hindu": "https://www.thehindu.com/news/national/feeder/default.rss",
     "Indian Express": "https://indianexpress.com/section/india/feed/",
     "LiveMint": "https://www.livemint.com/rss/news",
-    "BBC India": "https://feeds.bbci.co.uk/news/world/asia/india/rss.xml",
+    "NDTV": "https://feeds.feedburner.com/ndtvnews-india-news",
 }
 
 STOPWORDS = {
     "the", "and", "for", "with", "from", "that", "this", "after", "over",
     "into", "amid", "says", "said", "will", "have", "has", "are", "was",
-    "india", "indian", "new", "govt", "government", "minister", "state"
+    "india", "indian", "new", "govt", "government", "minister", "state",
+}
+
+# Boost stories that hit everyday Indian citizens
+COMMON_MAN_TOPICS = {
+    "price", "prices", "inflation", "petrol", "diesel", "tomato", "onion",
+    "tax", "taxes", "gst", "exam", "exams", "neet", "paper", "leak", "result",
+    "job", "jobs", "unemployment", "layoff", "salary", "train", "railway",
+    "traffic", "pothole", "road", "water", "power", "electricity", "bill",
+    "pollution", "aqi", "farmer", "farmers", "crop", "msp", "hospital",
+    "school", "college", "fee", "fees", "rent", "middle", "class", "scam",
+    "delay", "flood", "rain", "heatwave", "bank", "emi", "loan", "corruption",
+}
+
+# Push down boring diplomatic summits & VIP protocol headlines
+BORING_VIP_WORDS = {
+    "summit", "bilateral", "diplomatic", "diaspora", "tour", "delegation",
+    "envoy", "mou", "partnership", "talks", "visit", "conclave", "g20", "un",
 }
 
 
 def _keywords(text: str) -> set:
-    words = re.findall(r"[a-zA-Z]{4,}", text.lower())
+    words = re.findall(r"[a-zA-Z]{3,}", text.lower())
     return {w for w in words if w not in STOPWORDS}
 
 
@@ -26,7 +43,7 @@ def fetch_top_news_cluster() -> NewsCluster:
 
     for source_name, url in RSS_FEEDS.items():
         feed = feedparser.parse(url)
-        for entry in feed.entries[:8]:
+        for entry in feed.entries[:12]:
             title = entry.get("title", "").strip()
             summary = re.sub(r"<[^>]+>", "", entry.get("summary", "")).strip()
             link = entry.get("link", "")
@@ -36,14 +53,14 @@ def fetch_top_news_cluster() -> NewsCluster:
                     "title": title,
                     "summary": summary[:250],
                     "link": link,
-                    "keys": _keywords(title),
+                    "keys": _keywords(title + " " + summary),
                 })
 
     if not articles:
         raise RuntimeError("No news fetched. Check your Wi-Fi!")
 
     best_cluster = None
-    best_score = 0
+    best_score = -999
 
     for i, base in enumerate(articles):
         matches = [base]
@@ -56,8 +73,12 @@ def fetch_top_news_cluster() -> NewsCluster:
                 matches.append(other)
                 seen_sources.add(other["source"])
 
-        if len(matches) > best_score:
-            best_score = len(matches)
+        common_hits = len(base["keys"] & COMMON_MAN_TOPICS)
+        vip_penalty = len(base["keys"] & BORING_VIP_WORDS)
+        score = (common_hits * 4) + (len(matches) * 2) - (vip_penalty * 5)
+
+        if score > best_score:
+            best_score = score
             best_cluster = matches
 
     chosen = best_cluster if best_cluster else [articles[0]]
